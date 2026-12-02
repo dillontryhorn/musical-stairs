@@ -17,8 +17,9 @@ typedef enum
 } curtain_status_t;
 
 
-void set_curtain_status(curtain_status_t new_status);
-void process_measurement(int baseline, bool saw_ir);
-curtain_status_t get_curtain_status(void);
+/* Each stair (0 to IR_STAIR_COUNT - 1) is filtered and reported separately. */
+void set_curtain_status(unsigned stair, curtain_status_t new_status);
+void process_measurement(unsigned stair, int baseline, bool saw_ir);
+curtain_status_t get_curtain_status(unsigned stair);
 
 #endif /* ANALYZE_H */

@@ -4,5 +4,5 @@ idf_component_register(
     PRIV_REQUIRES
         esp_driver_gpio
         esp_driver_rmt
-        esp_wifi esp_event esp_netif nvs_flash
+        esp_wifi esp_event esp_netif esp_timer nvs_flash
 )

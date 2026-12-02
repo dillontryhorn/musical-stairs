@@ -8,35 +8,51 @@
  * ============================================================ */
 
 /*
- * GPIO18 drives both IR LEDs.
+ * GPIO18 drives the IR LEDs of every stair, so all beams
+ * fire in the same burst.
  *
  * Wire each LED with its own resistor:
  *
  * GPIO18 ---- 220 ohm ---- IR LED ---- GND
  *        |
  *        +---- 220 ohm ---- IR LED ---- GND
+ *
+ * Each LED draws about 9 mA, more than one GPIO should supply
+ * once a second stair is added. With several stairs, let GPIO18
+ * switch the LEDs through a transistor.
  */
 #define IR_TX_GPIO             GPIO_NUM_18
 
 /*
- * IR receiver output.
+ * IR receiver outputs, one per stair.
+ *
+ * The first GPIO is stair 0 (middle C on the receiver), the
+ * second is stair 1, and so on. List only connected receivers,
+ * up to 8. Suggested ESP32 pins for all eight stairs:
+ *
+ * 21, 22, 23, 19, 25, 26, 27, 32
  *
  * Expected receiver behavior:
  *
  * No 38 kHz IR  -> HIGH
  * 38 kHz IR     -> LOW
  */
-#define IR_RECEIVER_GPIO       GPIO_NUM_21
+#define IR_RECEIVER_GPIOS      { GPIO_NUM_21, GPIO_NUM_22 }
 
-/* Additional IR receiver output. */
-#define IR_RECEIVER_2_GPIO     GPIO_NUM_22
+#define IR_STAIR_COUNT \
+    (sizeof((gpio_num_t[])IR_RECEIVER_GPIOS) / sizeof(gpio_num_t))
+
+_Static_assert(IR_STAIR_COUNT >= 1 && IR_STAIR_COUNT <= 8,
+               "The MIDI receiver supports 1 through 8 stairs");
+
+/* Defined in transmit.c from IR_RECEIVER_GPIOS; index = stair. */
+extern const gpio_num_t ir_receiver_gpios[IR_STAIR_COUNT];
 
 /*
  * Onboard status LED.
  *
- * CLEAR          -> LED OFF
- * BLOCKED        -> LED ON
- * INVALID/FAULT  -> LED ON
+ * Every stair CLEAR            -> LED OFF
+ * Any stair BLOCKED or INVALID -> LED ON
  */
 #define STATUS_LED_GPIO        GPIO_NUM_2
 

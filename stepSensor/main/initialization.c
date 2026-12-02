@@ -17,11 +17,18 @@ static void configure_gpio(void)
      * IR RECEIVER
      * ------------------------------------------------------ */
 
+    uint64_t receiver_pins = 0;
+
+    for (unsigned stair = 0; stair < IR_STAIR_COUNT; stair++)
+    {
+        receiver_pins |= 1ULL << ir_receiver_gpios[stair];
+    }
+
+
     gpio_config_t receiver_config = {
 
         .pin_bit_mask =
-            (1ULL << IR_RECEIVER_GPIO) |
-            (1ULL << IR_RECEIVER_2_GPIO),
+            receiver_pins,
 
         .mode =
             GPIO_MODE_INPUT,
@@ -118,21 +125,20 @@ static void configure_gpio(void)
     }
 
 
-    ESP_ERROR_CHECK(
-        gpio_isr_handler_add(
-            IR_RECEIVER_GPIO,
-            receiver_gpio_isr,
-            (void *)(uintptr_t)IR_RECEIVER_GPIO
-        )
-    );
-
-    ESP_ERROR_CHECK(
-        gpio_isr_handler_add(
-            IR_RECEIVER_2_GPIO,
-            receiver_gpio_isr,
-            (void *)(uintptr_t)IR_RECEIVER_2_GPIO
-        )
-    );
+    /*
+     * The handler argument is the stair number, so each receiver
+     * reports only its own stair.
+     */
+    for (unsigned stair = 0; stair < IR_STAIR_COUNT; stair++)
+    {
+        ESP_ERROR_CHECK(
+            gpio_isr_handler_add(
+                ir_receiver_gpios[stair],
+                receiver_gpio_isr,
+                (void *)(uintptr_t)stair
+            )
+        );
+    }
 }
 
 
@@ -169,11 +175,15 @@ void initialize_ir_curtain(void)
     );
 
 
-    ESP_LOGI(
-        TAG,
-        "RX GPIO: %d",
-        IR_RECEIVER_GPIO
-    );
+    for (unsigned stair = 0; stair < IR_STAIR_COUNT; stair++)
+    {
+        ESP_LOGI(
+            TAG,
+            "Stair %u RX GPIO: %d",
+            stair,
+            ir_receiver_gpios[stair]
+        );
+    }
 
 
     ESP_LOGI(

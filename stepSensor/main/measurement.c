@@ -8,13 +8,18 @@
 #include "freertos/task.h"
 
 static const char *TAG = "IR_CURTAIN";
-static volatile int last_baseline = -1;
-static volatile bool last_saw_ir = false;
+/* Bit N = stair N, kept for the periodic debug log. */
+static uint32_t last_baseline_mask = 0;
+static uint32_t last_saw_ir_mask = 0;
 
 /* ============================================================
  * PERFORM ONE COMPLETE MEASUREMENT
  * ============================================================ */
 
+/*
+ * One burst lights every stair's IR LEDs together, so one
+ * measurement checks all stairs at once.
+ */
 static void perform_measurement(void)
 {
     /*
@@ -34,17 +39,23 @@ static void perform_measurement(void)
      * ========================================================
      * STEP 2:
      *
-     * Read baseline while OUR transmitter is definitely off.
+     * Read every stair's baseline while OUR transmitter is
+     * definitely off.
      * ========================================================
      */
 
-    int baseline =
-        gpio_get_level(
-            IR_RECEIVER_GPIO
-        );
+    uint32_t baseline_high = 0;
+
+    for (unsigned stair = 0; stair < IR_STAIR_COUNT; stair++)
+    {
+        if (gpio_get_level(ir_receiver_gpios[stair]) == 1)
+        {
+            baseline_high |= 1u << stair;
+        }
+    }
 
 
-    last_baseline = baseline;
+    last_baseline_mask = baseline_high;
 
 
     /*
@@ -64,11 +75,15 @@ static void perform_measurement(void)
     if (!tx_success)
     {
         /*
-         * Fail safe.
+         * Fail safe: no stair has a valid reading.
          */
-        set_curtain_status(
-            CURTAIN_INVALID
-        );
+        for (unsigned stair = 0; stair < IR_STAIR_COUNT; stair++)
+        {
+            set_curtain_status(
+                stair,
+                CURTAIN_INVALID
+            );
+        }
 
 
         return;
@@ -79,45 +94,75 @@ static void perform_measurement(void)
      * ========================================================
      * STEP 4:
      *
-     * Record whether receiver responded during our exact
+     * Record which receivers responded during our exact
      * transmit window.
      * ========================================================
      */
 
-    bool detected =
-        ir_was_detected();
-
-
-    last_saw_ir =
-        detected;
+    uint32_t saw_ir =
+        ir_detected_mask();
 
 
     /*
      * Extra safety:
      *
-     * If the receiver is still LOW immediately after the
+     * If a receiver is still LOW immediately after the
      * burst, count that as seeing IR.
      */
-    if (gpio_get_level(IR_RECEIVER_GPIO) == 0)
+    for (unsigned stair = 0; stair < IR_STAIR_COUNT; stair++)
     {
-        detected = true;
-
-        last_saw_ir = true;
+        if (gpio_get_level(ir_receiver_gpios[stair]) == 0)
+        {
+            saw_ir |= 1u << stair;
+        }
     }
+
+
+    last_saw_ir_mask = saw_ir;
 
 
     /*
      * ========================================================
      * STEP 5:
      *
-     * Compare baseline to our transmitted response.
+     * Compare each stair's baseline to its response.
      * ========================================================
      */
 
-    process_measurement(
-        baseline,
-        detected
-    );
+    for (unsigned stair = 0; stair < IR_STAIR_COUNT; stair++)
+    {
+        process_measurement(
+            stair,
+            (baseline_high >> stair) & 1u,
+            ((saw_ir >> stair) & 1u) != 0
+        );
+    }
+}
+
+
+static const char *status_name(curtain_status_t status)
+{
+    switch (status)
+    {
+        case CURTAIN_CLEAR:
+
+            return "CLEAR";
+
+
+        case CURTAIN_BLOCKED:
+
+            return "BLOCKED";
+
+
+        case CURTAIN_INVALID:
+
+            return "INVALID";
+
+
+        default:
+
+            return "STARTING";
+    }
 }
 
 
@@ -162,50 +207,18 @@ void ir_measurement_task(void *arg)
             debug_counter = 0;
 
 
-            const char *state;
-
-
-            switch (get_curtain_status())
+            for (unsigned stair = 0; stair < IR_STAIR_COUNT; stair++)
             {
-                case CURTAIN_CLEAR:
-
-                    state = "CLEAR";
-
-                    break;
-
-
-                case CURTAIN_BLOCKED:
-
-                    state = "BLOCKED";
-
-                    break;
-
-
-                case CURTAIN_INVALID:
-
-                    state = "INVALID";
-
-                    break;
-
-
-                default:
-
-                    state = "STARTING";
-
-                    break;
+                ESP_LOGI(
+                    TAG,
+                    "stair=%u  baseline=%lu  saw_IR=%lu  state=%s  timeouts=%lu",
+                    stair,
+                    (unsigned long)((last_baseline_mask >> stair) & 1u),
+                    (unsigned long)((last_saw_ir_mask >> stair) & 1u),
+                    status_name(get_curtain_status(stair)),
+                    (unsigned long)get_rmt_timeout_count()
+                );
             }
-
-
-            ESP_LOGI(
-                TAG,
-                "baseline=%d  saw_IR=%d  state=%s  timeouts=%lu",
-                last_baseline,
-                last_saw_ir,
-                state,
-                (unsigned long)get_rmt_timeout_count()
-            );
         }
     }
 }
-
-

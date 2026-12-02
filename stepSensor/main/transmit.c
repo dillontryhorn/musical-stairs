@@ -8,9 +8,14 @@
 static const char *TAG = "IR_CURTAIN";
 static rmt_channel_handle_t ir_tx_channel = NULL;
 static rmt_encoder_handle_t ir_encoder = NULL;
+
+/* In DRAM because the IRAM receiver ISR reads it. */
+const DRAM_ATTR gpio_num_t ir_receiver_gpios[IR_STAIR_COUNT] = IR_RECEIVER_GPIOS;
+
 /* Shared between the measurement task and GPIO ISR. */
 static volatile bool tx_window_active = false;
-static volatile bool saw_ir_during_burst = false;
+/* Bit N set = stair N's receiver saw our IR during the burst. */
+static volatile uint32_t saw_ir_mask = 0;
 static volatile uint32_t rmt_timeout_count = 0;
 
 /* ============================================================
@@ -77,10 +82,11 @@ void build_ir_burst(void)
 /*
  * Receiver output is active LOW.
  *
- * We configure both IR receiver GPIOs for falling-edge interrupts.
+ * We configure every stair's IR receiver GPIO for falling-edge
+ * interrupts. The ISR argument is the stair number.
  *
  * If a falling edge occurs while our known IR burst is
- * being transmitted, we record that our IR was detected.
+ * being transmitted, we record that stair's receiver saw our IR.
  */
 void IRAM_ATTR receiver_gpio_isr(void *arg)
 {
@@ -90,12 +96,14 @@ void IRAM_ATTR receiver_gpio_isr(void *arg)
     }
 
 
+    unsigned stair = (unsigned)(uintptr_t)arg;
+
     /*
      * Make sure the receiver that triggered the interrupt is LOW.
      */
-    if (gpio_get_level((gpio_num_t)(uintptr_t)arg) == 0)
+    if (gpio_get_level(ir_receiver_gpios[stair]) == 0)
     {
-        saw_ir_during_burst = true;
+        saw_ir_mask |= 1u << stair;
     }
 }
 
@@ -195,7 +203,7 @@ bool transmit_ir_burst(void)
     /*
      * Open receiver detection window BEFORE starting RMT.
      */
-    saw_ir_during_burst = false;
+    saw_ir_mask = 0;
 
     tx_window_active = true;
 
@@ -274,9 +282,9 @@ bool transmit_ir_burst(void)
 }
 
 
-bool ir_was_detected(void)
+uint32_t ir_detected_mask(void)
 {
-    return saw_ir_during_burst;
+    return saw_ir_mask;
 }
 
 uint32_t get_rmt_timeout_count(void)

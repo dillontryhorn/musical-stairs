@@ -5,112 +5,118 @@
 #include "esp_log.h"
 
 static const char *TAG = "IR_CURTAIN";
-static volatile curtain_status_t curtain_status = CURTAIN_STARTING;
-static uint32_t clear_count = 0;
-static uint32_t blocked_count = 0;
-static uint32_t invalid_count = 0;
-static bool step_pressed = false;
+
+/*
+ * Every stair keeps its own filter counts and press state.
+ * Zero-initialized, so each stair starts as CURTAIN_STARTING.
+ */
+typedef struct
+{
+    curtain_status_t status;
+    uint32_t clear_count;
+    uint32_t blocked_count;
+    uint32_t invalid_count;
+    bool pressed;
+
+} stair_curtain_t;
+
+static stair_curtain_t curtains[IR_STAIR_COUNT];
 
 /* ============================================================
  * STATUS HANDLING
  * ============================================================ */
 
+/*
+ * The one status LED is off only when every stair is clear.
+ */
+static void update_status_led(void)
+{
+    bool all_clear = true;
+
+    for (unsigned stair = 0; stair < IR_STAIR_COUNT; stair++)
+    {
+        if (curtains[stair].status != CURTAIN_CLEAR)
+        {
+            all_clear = false;
+        }
+    }
+
+    gpio_set_level(
+        STATUS_LED_GPIO,
+        all_clear ? 0 : 1
+    );
+}
+
+
 void set_curtain_status(
+    unsigned stair,
     curtain_status_t new_status)
 {
+    stair_curtain_t *curtain = &curtains[stair];
+
     /*
      * Don't repeat logs / GPIO writes unless the state
      * actually changed.
      */
-    if (new_status == curtain_status)
+    if (new_status == curtain->status)
     {
         return;
     }
 
 
-    curtain_status = new_status;
+    curtain->status = new_status;
 
     // Faults do not trigger notes or rearm a held step.
-    if (new_status == CURTAIN_BLOCKED && !step_pressed) {
-        step_sender_set_pressed(true);
-        step_pressed = true;
-    } else if (new_status == CURTAIN_CLEAR && step_pressed) {
-        step_sender_set_pressed(false);
-        step_pressed = false;
+    if (new_status == CURTAIN_BLOCKED && !curtain->pressed) {
+        step_sender_set_pressed(stair, true);
+        curtain->pressed = true;
+    } else if (new_status == CURTAIN_CLEAR && curtain->pressed) {
+        step_sender_set_pressed(stair, false);
+        curtain->pressed = false;
     }
+
+
+    update_status_led();
 
 
     switch (new_status)
     {
-        /* ----------------------------------------------------
-         * CLEAR
-         * -------------------------------------------------- */
-
         case CURTAIN_CLEAR:
-
-            gpio_set_level(
-                STATUS_LED_GPIO,
-                0
-            );
 
             ESP_LOGI(
                 TAG,
-                "CURTAIN CLEAR"
+                "Stair %u CURTAIN CLEAR",
+                stair
             );
 
             break;
 
-
-        /* ----------------------------------------------------
-         * BLOCKED
-         * -------------------------------------------------- */
 
         case CURTAIN_BLOCKED:
 
-            gpio_set_level(
-                STATUS_LED_GPIO,
-                1
-            );
-
             ESP_LOGW(
                 TAG,
-                "CURTAIN BLOCKED"
+                "Stair %u CURTAIN BLOCKED",
+                stair
             );
 
             break;
 
-
-        /* ----------------------------------------------------
-         * INVALID / FAULT
-         * -------------------------------------------------- */
 
         case CURTAIN_INVALID:
 
-            gpio_set_level(
-                STATUS_LED_GPIO,
-                1
-            );
-
             ESP_LOGE(
                 TAG,
-                "DETECTOR INVALID"
+                "Stair %u DETECTOR INVALID",
+                stair
             );
 
             break;
 
-
-        /* ----------------------------------------------------
-         * STARTING
-         * -------------------------------------------------- */
 
         case CURTAIN_STARTING:
 
         default:
-
-            gpio_set_level(
-                STATUS_LED_GPIO,
-                1
-            );
 
             break;
     }
@@ -122,9 +128,12 @@ void set_curtain_status(
  * ============================================================ */
 
 void process_measurement(
+    unsigned stair,
     int baseline,
     bool saw_ir)
 {
+    stair_curtain_t *curtain = &curtains[stair];
+
     /*
      * ========================================================
      * CLEAR
@@ -146,20 +155,21 @@ void process_measurement(
 
     if ((baseline == 1) && saw_ir)
     {
-        blocked_count = 0;
+        curtain->blocked_count = 0;
 
-        invalid_count = 0;
+        curtain->invalid_count = 0;
 
 
-        if (clear_count < CLEAR_CONFIRM_COUNT)
+        if (curtain->clear_count < CLEAR_CONFIRM_COUNT)
         {
-            clear_count++;
+            curtain->clear_count++;
         }
 
 
-        if (clear_count >= CLEAR_CONFIRM_COUNT)
+        if (curtain->clear_count >= CLEAR_CONFIRM_COUNT)
         {
             set_curtain_status(
+                stair,
                 CURTAIN_CLEAR
             );
         }
@@ -182,20 +192,21 @@ void process_measurement(
 
     else if ((baseline == 1) && !saw_ir)
     {
-        clear_count = 0;
+        curtain->clear_count = 0;
 
-        invalid_count = 0;
+        curtain->invalid_count = 0;
 
 
-        if (blocked_count < BLOCK_CONFIRM_COUNT)
+        if (curtain->blocked_count < BLOCK_CONFIRM_COUNT)
         {
-            blocked_count++;
+            curtain->blocked_count++;
         }
 
 
-        if (blocked_count >= BLOCK_CONFIRM_COUNT)
+        if (curtain->blocked_count >= BLOCK_CONFIRM_COUNT)
         {
             set_curtain_status(
+                stair,
                 CURTAIN_BLOCKED
             );
         }
@@ -214,20 +225,21 @@ void process_measurement(
 
     else
     {
-        clear_count = 0;
+        curtain->clear_count = 0;
 
-        blocked_count = 0;
+        curtain->blocked_count = 0;
 
 
-        if (invalid_count < INVALID_CONFIRM_COUNT)
+        if (curtain->invalid_count < INVALID_CONFIRM_COUNT)
         {
-            invalid_count++;
+            curtain->invalid_count++;
         }
 
 
-        if (invalid_count >= INVALID_CONFIRM_COUNT)
+        if (curtain->invalid_count >= INVALID_CONFIRM_COUNT)
         {
             set_curtain_status(
+                stair,
                 CURTAIN_INVALID
             );
         }
@@ -235,7 +247,7 @@ void process_measurement(
 }
 
 
-curtain_status_t get_curtain_status(void)
+curtain_status_t get_curtain_status(unsigned stair)
 {
-    return curtain_status;
+    return curtains[stair].status;
 }
