@@ -3,6 +3,8 @@
 // System Headers
 #include <stdint.h>
 
+// Dillon Tryhorn 2026
+
 // Initialize wireless audio forwarding after ESP-NOW starts and before sensor callbacks
 // Invalid or missing receiver configuration disables this bridge without stopping USB MIDI
 void audio_bridge_init(void);

@@ -1,6 +1,6 @@
 # Musical Stairs
 
-Stair sensors trigger notes on a Casio keyboard and a Bluetooth speaker
+Stair sensors trigger notes on a Casio keyboard and a Bluetooth speaker, and light each stair on an LED strip
 
 ## System Block Diagram
 
@@ -15,6 +15,8 @@ to the MIDI receiver.
 See [midi_interface/midi_esp32s3/README.md](midi_interface/midi_esp32s3/README.md) for the ESP32-S3 receiver. It receives stair press/release messages over ESP-NOW, sends USB MIDI notes to the Casio Casiotone CT-S190, and independently forwards stair-state snapshots over ESP-NOW to the Bluetooth audio board.
 
 See [midi_interface/bluetooth_audio_esp32/README.md](midi_interface/bluetooth_audio_esp32/README.md) for an ESP32 that pairs with a Bluetooth-enabled speaker. The ESP32 synthesizes its own tones and transmits audio to the speaker using Bluetooth Classic A2DP.
+
+See [LED/LEDCode.ino](LED/LEDCode.ino) for the LED strip ESP32, an Arduino sketch using the Adafruit NeoPixel library. The ESP32-S3 receiver relays each stair message to it over ESP-NOW. A stair's segment stays lit while the stair is held and for 500 ms after release. Playing a stair's note (C4-C5 white keys) on the Casio lights the same segment; see [Casio keys light the stairs](midi_interface/midi_esp32s3/README.md#casio-keys-light-the-stairs). Flash the sketch, copy the `LED receiver MAC` it prints into `STAIR_LED_RECEIVER_MAC` in [midi_config.h](midi_interface/midi_esp32s3/main/midi_config.h), then rebuild and flash the ESP32-S3.
 
 See [midi_interface/test_espnow_esp32s3/README.md](midi_interface/test_espnow_esp32s3/README.md) for the ESP-NOW test sender. A second ESP32-S3 automatically tests ascending stairs, overlapping notes, and repeated presses without buttons or sensors.
 

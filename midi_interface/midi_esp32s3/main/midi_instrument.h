@@ -25,7 +25,8 @@ static inline bool midi_instrument_poll(midi_instrument_t *instrument,
         return false;
     }
 
-    const uint8_t messages[][3] = {
+    const uint8_t messages[][3] =
+    {
         {(uint8_t)(0xB0 | channel), 120, 0}, // All Sound Off
         {(uint8_t)(0xB0 | channel), 0, bank}, // Bank Select MSB
         {(uint8_t)(0xC0 | channel), program, 0}, // Program Change + padding

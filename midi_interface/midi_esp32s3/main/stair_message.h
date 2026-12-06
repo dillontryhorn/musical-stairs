@@ -8,7 +8,7 @@
 // Change to use different channel, keep same between transmitter and receiver
 #define STAIR_WIFI_CHANNEL 1
 
-typedef struct 
+typedef struct
 {
     uint8_t stair;    // stair index, 0 to n stairs
     uint8_t velocity; // 1-127 = pressed (project defaults to 100), 0 = released

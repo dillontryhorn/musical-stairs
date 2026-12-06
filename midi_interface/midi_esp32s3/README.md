@@ -2,13 +2,14 @@
 
 Dillon Tryhorn 2026
 
-ESP-NOW Stair Press/Release -> ESP32-S3 -> USB MIDI Casio + ESP-NOW Bluetooth Audio ESP32
+ESP-NOW Stair Press/Release -> ESP32-S3 -> USB MIDI Casio + ESP-NOW Bluetooth Audio ESP32 + ESP-NOW LED Strip ESP32
 
 This implements ascending notes, overlapping timed notes, repeated footsteps,
 configurable Casio instrument selection, and USB MIDI output. It also forwards
 stair-state snapshots over ESP-NOW to an original ESP32 running the
-[Bluetooth audio firmware](../bluetooth_audio_esp32/README.md).
-The wireless audio bridge runs independently of USB keyboard readiness.
+[Bluetooth audio firmware](../bluetooth_audio_esp32/README.md), and relays each
+two-byte stair message to the ESP32 running the [LED strip sketch](../../LED/LEDCode.ino).
+Both wireless bridges run independently of USB keyboard readiness.
 It uses ESP-IDF 6.1 and Espressif's USB host library.
 
 ## Keyboard and Wiring
@@ -61,6 +62,35 @@ Both print their station MAC and Wi-Fi channel. Sensors and the test sender keep
 targeting the S3's existing MAC. All devices must use `STAIR_WIFI_CHANNEL` from
 `main/stair_message.h`, currently channel `1`; the audio firmware includes this
 same header.
+
+`STAIR_LED_BRIDGE_ENABLED` defaults to `1`; set it to `0` for an installation
+without the LED strip. Set `STAIR_LED_RECEIVER_MAC` to the `LED receiver MAC`
+that the LED ESP32 prints at boot; its default is empty, which leaves LED
+forwarding disabled and logs configuration instructions. The S3 relays every
+valid stair message it receives, including the sensors' 250 ms state repeats,
+so the LEDs recover from a lost packet on the next repeat. LED sends do not wait
+for a delivery result, so a wrong address or a powered-off LED board shows up as
+an LED serial monitor with no `stair=... pressed` lines rather than an S3 error.
+
+## Casio keys light the stairs
+
+With `STAIR_KEY_LEDS_ENABLED` at `1` (the default) in
+[`main/midi_config.h`](main/midi_config.h), the S3 also reads the Casio's USB
+MIDI IN endpoint. Playing a stair's note on the keyboard (C4, D4, E4, F4, G4,
+A4, B4, or C5, the notes in `stair_notes`) lights that stair's LED segment while
+the key is held, and the LED sketch keeps it lit for 500 ms after release. Other
+keys are ignored. The Casio plays the key itself; the S3 does not echo it to the
+keyboard or the Bluetooth speaker.
+
+The S3 merges key and sensor input per stair, so a stair stays lit while either
+its sensor or its key is held. Because a key sends only one Note On and one Note
+Off, the S3 repeats a key's state to the LED board every 250 ms while held and for
+1 s after release, matching the sensors' repeat rate. Unplugging the keyboard
+releases any held keys. The LED sketch needs no changes.
+
+The log shows `Reading keyboard keys: IN endpoint 0x..` after `Keyboard ready`,
+then `Casio key note=60 stair=0 pressed` for each mapped key. Set
+`STAIR_KEY_LEDS_ENABLED` to `0` so only the stair sensors light the LEDs.
 
 ## Casio instrument selection
 

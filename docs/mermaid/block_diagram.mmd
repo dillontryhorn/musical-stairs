@@ -21,20 +21,30 @@ flowchart LR
         Notes["USB path when Casio ready<br/>C4-C5, one 500 ms note per press<br/>Release rearms the next press"]
         USB["Native USB MIDI host<br/>MIDI Note On / Note Off"]
         Wireless["ESP-NOW Bridge for Bluetooth Speaker"]
+        LedRelay["ESP-NOW Relay for LED Strip"]
         Receive --> Notes --> USB
         Receive --> Wireless
+        Receive --> LedRelay
     end
 
     subgraph AudioNode["ESP32: Bluetooth Audio"]
         direction TB
         AudioIn["ESP-NOW receiver<br/>Wi-Fi channel 1"]
-        Synthesis["Synthesize C4-C5 tones<"]
+        Synthesis["Synthesize C4-C5 tones"]
         AudioOut["Bluetooth Classic A2DP source<br/>Pair and reconnect to selected speaker"]
         AudioIn --> Synthesis --> AudioOut
     end
 
+    subgraph LedNode["ESP32: LED Strip"]
+        direction TB
+        LedIn["ESP-NOW receiver<br/>Wi-Fi channel 1"]
+        LedOut["Light each held stair's segment<br/>Stay lit 500 ms after release"]
+        LedIn --> LedOut
+    end
+
     Keyboard["Casio Casiotone CT-S190<br/>USB MIDI input<br/>Built-in instrument and speakers"]
     Speaker["Bluetooth A2DP speaker<br/>Built-in amplifier and power"]
+    Strip["NeoPixel LED strip<br/>300 LEDs, 8 stair segments"]
 
     Sensors -->|Sensor states| SensorNode
     SensorNode -->|"ESP-NOW<br/>2-byte stair / velocity"| MidiNode
@@ -42,18 +52,23 @@ flowchart LR
     MidiNode -->|USB MIDI| Keyboard
     MidiNode -.->|"ESP-NOW, Channel 1"| AudioNode
     AudioNode -->|Bluetooth audio| Speaker
+    MidiNode -.->|"ESP-NOW<br/>2-byte stair / velocity"| LedNode
+    LedNode -->|"GPIO 18 data"| Strip
 
     classDef sensor fill:#ecfdf5,stroke:#15803d,color:#14532d,stroke-width:1.5px
     classDef test fill:#f5f3ff,stroke:#7c3aed,color:#4c1d95,stroke-width:1.5px
     classDef midi fill:#eff6ff,stroke:#2563eb,color:#1e3a8a,stroke-width:1.5px
     classDef audio fill:#fff7ed,stroke:#c2410c,color:#7c2d12,stroke-width:1.5px
+    classDef led fill:#fdf2f8,stroke:#db2777,color:#831843,stroke-width:1.5px
 
     class Sensors,ReadSensors,StairEvents sensor
     class TestPatterns,TestEvents test
-    class Receive,Notes,USB,Wireless,Keyboard midi
+    class Receive,Notes,USB,Wireless,LedRelay,Keyboard midi
     class AudioIn,Synthesis,AudioOut,Speaker audio
+    class LedIn,LedOut,Strip led
 
     style SensorNode fill:#f7fdf9,stroke:#86b89a,stroke-width:1.5px
     %%style TestNode fill:#faf8ff,stroke:#b89ae6,stroke-width:1.5px
     style MidiNode fill:#f7faff,stroke:#93b4e7,stroke-width:1.5px
     style AudioNode fill:#fffbf5,stroke:#e5b382,stroke-width:1.5px
+    style LedNode fill:#fef7fb,stroke:#e9a3c9,stroke-width:1.5px
